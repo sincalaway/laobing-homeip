@@ -2,7 +2,7 @@
 # 云上老兵 · 家宽版 一键安装器（独立实现，GPL-3.0）
 #
 # 一条命令安装：
-#   bash <(curl -Ls https://raw.githubusercontent.com/zjh012600/laobing-homeip/main/install.sh)
+#   bash <(curl -Ls https://raw.githubusercontent.com/sincalaway/laobing-homeip/main/install.sh)
 # 证书三档（安装时会问一句域名，回车跳过）：
 #   ①有域名：LAOBING_DOMAIN=example.com → ACME 域名证书（90天，自动续）
 #   ②无域名：自动申请 Let's Encrypt IP 证书（shortlived，约6天，
@@ -17,7 +17,7 @@
 #   LAOBING_SWAP=1024            建 swap（MB，0=不建，缺省自动：内存<1.5G 建1G）
 #   LAOBING_PANEL_PORT=8443      面板 HTTPS 端口
 #   LAOBING_SRC_DIR=/path        本地源码目录（开发/离线装）
-#   LAOBING_REPO=owner/repo      代码仓库（默认 zjh012600/laobing-homeip）
+#   LAOBING_REPO=owner/repo      代码仓库（默认 sincalaway/laobing-homeip）
 #   LAOBING_DRY_RUN=1            干跑：隔离目录验证，不碰系统服务/防火墙
 #
 # 设计纪律：不 apt upgrade、不 flush 防火墙、只开需要的端口、
@@ -35,7 +35,7 @@ DRY_RUN="${LAOBING_DRY_RUN:-0}"
 [ "${1:-}" = "--dry-run" ] && DRY_RUN=1
 ASSUME_YES="${LAOBING_YES:-0}"
 [ "${1:-}" = "--yes" ] && ASSUME_YES=1
-REPO="${LAOBING_REPO:-zjh012600/laobing-homeip}"
+REPO="${LAOBING_REPO:-sincalaway/laobing-homeip}"
 DOMAIN="${LAOBING_DOMAIN:-}"
 PANEL_PORT="${LAOBING_PANEL_PORT:-8443}"
 UI_PORT="${LAOBING_UI_PORT:-8787}"

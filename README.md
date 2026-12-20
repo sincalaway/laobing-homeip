@@ -4,12 +4,12 @@
 开源、可审计、小内存友好。基于开源上游 OpenMili/aimili-vpngate
 （GPL-3.0）二次开发，署名见 NOTICE，新增功能层独立实现。
 
-仓库：[github.com/zjh012600/laobing-homeip](https://github.com/zjh012600/laobing-homeip)
+仓库：[github.com/sincalaway/laobing-homeip](https://github.com/sincalaway/laobing-homeip)
 
 ## 一条命令安装
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/zjh012600/laobing-homeip/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/sincalaway/laobing-homeip/main/install.sh)
 ```
 
 支持 Ubuntu/Debian、amd64/arm64。安装时问一句域名（回车跳过），

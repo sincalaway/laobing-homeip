@@ -10,3 +10,7 @@ Copyright (c) 2013 Panayiotis Lipiridis），本地打包、离线可用。
 （MIT License，https://github.com/GeorgeXie2333/vpngate-list-mirror），
 其数据为 VPNGate 官方公开列表（www.vpngate.net/api/iphone/）的
 历史镜像积累；本项目仅导入端点元数据并注明出处。
+
+本仓库为 zjh012600/laobing-homeip 的公开分叉，保留原项目提交历史与许可证。
+本分叉修改安装、更新及仓库链接，指向 sincalaway/laobing-homeip。
+原项目：https://github.com/zjh012600/laobing-homeip

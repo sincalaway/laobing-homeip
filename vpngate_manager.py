@@ -192,7 +192,7 @@ except OSError:
     _version_text = DEFAULT_APP_VERSION
 APP_VERSION = _version_text if re.fullmatch(r"\d+\.\d+(?:\.\d+)?", _version_text) else DEFAULT_APP_VERSION
 APP_VERSION_LABEL = f"云上老兵 · 家宽版 V{APP_VERSION}"
-GITHUB_REPOSITORY = os.environ.get("LAOBING_GITHUB_REPO", "zjh012600/laobing-homeip")
+GITHUB_REPOSITORY = os.environ.get("LAOBING_GITHUB_REPO", "sincalaway/laobing-homeip")
 GITHUB_REPOSITORY_URL = f"https://github.com/{GITHUB_REPOSITORY}"
 GITHUB_MAIN_BRANCH_URL = f"{GITHUB_REPOSITORY_URL}/tree/main"
 GITHUB_LATEST_RELEASE_API = f"https://api.github.com/repos/{GITHUB_REPOSITORY}/releases/latest"
@@ -4575,7 +4575,7 @@ INDEX_HTML = r"""<!doctype html>
         <div id="update_progress_pct" class="update-progress-pct">0%</div>
         <ul id="update_steps" class="update-steps"></ul>
       </div>
-      <p style="font-size:13px;opacity:.8">基于开源上游 OpenMili/aimili-vpngate（GPL-3.0）二次开发，保留署名与许可证。仓库：<a href="https://github.com/zjh012600/laobing-homeip" target="_blank" rel="noopener">github.com/zjh012600/laobing-homeip</a>。</p>
+      <p style="font-size:13px;opacity:.8">基于开源上游 OpenMili/aimili-vpngate（GPL-3.0）二次开发，保留署名与许可证。仓库：<a href="https://github.com/sincalaway/laobing-homeip" target="_blank" rel="noopener">github.com/sincalaway/laobing-homeip</a>。</p>
     </div>
   </div>
 

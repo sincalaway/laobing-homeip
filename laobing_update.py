@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-REPO = os.environ.get("LAOBING_GITHUB_REPO", "zjh012600/laobing-homeip")
+REPO = os.environ.get("LAOBING_GITHUB_REPO", "sincalaway/laobing-homeip")
 API_COMMIT = f"https://api.github.com/repos/{REPO}/commits/main"
 REQUIRED = ("vpngate_manager.py", "laobing_features.py", "laobing_tls_proxy.py",
             "laobing_singbox.py", "install.sh", "VERSION")
