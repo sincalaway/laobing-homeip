@@ -855,7 +855,7 @@ class ManagerLogicTests(unittest.TestCase):
     def test_web_dashboard_has_cross_browser_interaction_safeguards(self) -> None:
         self.assertNotIn("fonts.googleapis.com", manager.LOGIN_HTML)
         self.assertNotIn("fonts.googleapis.com", manager.INDEX_HTML)
-        self.assertIn('const pwd = document.getElementById("password").value;', manager.LOGIN_HTML)
+        self.assertIn('const pwd = document.getElementById("lbv4-password").value;', manager.LOGIN_HTML)
         self.assertIn('const password = $("cred_password").value;', manager.INDEX_HTML)
         self.assertIn("function fetchWithTimeout", manager.LOGIN_HTML)
         self.assertIn("function fetchWithTimeout", manager.INDEX_HTML)
@@ -921,12 +921,13 @@ class ManagerLogicTests(unittest.TestCase):
     def test_web_update_controls_only_expose_stable_main_channel(self) -> None:
         version = (manager.ROOT_DIR / "VERSION").read_text(encoding="utf-8").strip()
         self.assertEqual(version, manager.APP_VERSION)
-        self.assertEqual(f"V{version} 正式版", manager.APP_VERSION_LABEL)
+        self.assertEqual(f"云上老兵 · 家宽版 V{version}", manager.APP_VERSION_LABEL)
         self.assertIn("检测更新", manager.INDEX_HTML)
         self.assertIn("/api/check_update", manager.INDEX_HTML)
-        self.assertIn("/tree/main", manager.INDEX_HTML)
-        self.assertIn("/releases/latest", manager.INDEX_HTML)
-        self.assertNotIn("/tree/bate", manager.INDEX_HTML)
+        self.assertIn("更新通道 main", manager.INDEX_HTML)
+        self.assertIn("/tree/main", manager.GITHUB_MAIN_BRANCH_URL)
+        self.assertIn("/releases/latest", manager.GITHUB_LATEST_RELEASE_API)
+        self.assertNotIn("/tree/bate", manager.GITHUB_MAIN_BRANCH_URL)
         self.assertNotIn(">测试版<", manager.INDEX_HTML)
         self.assertIn('id="deployment_mode_label"', manager.INDEX_HTML)
 
@@ -951,18 +952,24 @@ class ManagerLogicTests(unittest.TestCase):
 
     def test_installer_uses_secure_credentials_and_current_version(self) -> None:
         install_text = (manager.ROOT_DIR / "install.sh").read_text(encoding="utf-8")
+        bootstrap_text = (manager.ROOT_DIR / "scripts" / "laobing_bootstrap.py").read_text(encoding="utf-8")
+        manager_text = (manager.ROOT_DIR / "vpngate_manager.py").read_text(encoding="utf-8")
+        version = (manager.ROOT_DIR / "VERSION").read_text(encoding="utf-8").strip()
 
-        self.assertNotIn("random.choices", install_text)
-        self.assertIn("secrets.choice", install_text)
-        self.assertIn('get_app_version()', install_text)
+        self.assertNotIn("random.choices", install_text + bootstrap_text)
+        self.assertIn('python3 "$APP_DIR/scripts/laobing_bootstrap.py"', install_text)
+        self.assertIn("secrets.token_urlsafe(15)", bootstrap_text)
+        self.assertIn("secrets.token_hex(12)", bootstrap_text)
+        self.assertIn('hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)', bootstrap_text)
+        self.assertIn("auth_file.chmod(0o600)", bootstrap_text)
+        self.assertIn('cp -a "$SCRIPT_DIR"/. "$APP_DIR"/', install_text)
+        self.assertIn('if b.get("password"):', install_text)
+        self.assertIn('(ROOT_DIR / "VERSION").read_text(encoding="utf-8").strip()', manager_text)
+        self.assertEqual(version, manager.APP_VERSION)
         self.assertNotIn("管理终端 v2.0", install_text)
-        self.assertIn("getpass(", install_text)
-        self.assertIn('panel_access.py" health', install_text)
-        self.assertIn("service_status", install_text)
-        self.assertIn('chmod 600 "$AUTH_FILE"', install_text)
-        self.assertIn("AIMILIVPN_NONINTERACTIVE", install_text)
+        self.assertIn('ASSUME_YES="${LAOBING_YES:-0}"', install_text)
+        self.assertNotIn("AIMILIVPN_NONINTERACTIVE", install_text)
         self.assertNotIn('["ip", "rule", "del", "table", "100"]', install_text)
-        self.assertIn('/etc/sysctl.d/99-aimilivpn.conf', install_text)
         self.assertNotIn('http://[::1]:${PROXY_PORT}', install_text)
 
     def test_openvpn_command_requires_server_certificate_usage(self) -> None:
@@ -972,44 +979,47 @@ class ManagerLogicTests(unittest.TestCase):
         self.assertEqual("server", command[index + 1])
 
 
-    def test_latest_release_check_ignores_non_version_name_text(self) -> None:
-        release = {
-            "tag_name": "v2.2.0",
-            "name": "AimiliVPN V2.2 正式版",
-            "published_at": "2026-09-01T00:00:00Z",
-            "draft": False,
-            "prerelease": False,
+    def test_main_update_check_uses_current_fork_commit(self) -> None:
+        commit = "a" * 40
+        check = {
+            "ok": True,
+            "channel": "main",
+            "update_available": True,
+            "current_version": manager.APP_VERSION,
+            "latest_commit": commit,
+            "latest_commit_short": "a" * 7,
+            "latest_message": "修复更新检查",
+            "commit_url": f"{manager.GITHUB_REPOSITORY_URL}/commit/{commit}",
         }
-        with mock.patch.object(manager, "fetch_api_text", return_value=json.dumps(release)) as fetch_mock:
+        with mock.patch.object(manager.lbupd, "check_main", return_value=check) as check_main:
             result = manager.check_latest_release()
 
-        self.assertTrue(result["ok"])
+        check_main.assert_called_once_with(manager.DATA_DIR, manager.APP_VERSION)
         self.assertTrue(result["update_available"])
-        self.assertEqual("2.2.0", result["latest_version"])
-        self.assertEqual("v2.2.0", result["latest_tag"])
-        self.assertEqual(
-            "https://github.com/OpenMili/aimili-vpngate/releases/tag/v2.2.0",
-            result["release_url"],
-        )
-        fetch_mock.assert_called_once_with(manager.GITHUB_LATEST_RELEASE_API, True)
+        self.assertEqual("main", result["channel"])
+        self.assertEqual("a" * 7, result["latest_commit_short"])
+        self.assertEqual(f"{manager.GITHUB_REPOSITORY_URL}/commit/{commit}", result["commit_url"])
 
-    def test_latest_release_check_reports_current_formal_version(self) -> None:
-        release = {
-            "tag_name": f"v{manager.APP_VERSION}",
-            "name": f"AimiliVPN {manager.APP_VERSION_LABEL}",
-            "draft": False,
-            "prerelease": False,
+    def test_main_update_check_reports_current_version_when_commit_matches(self) -> None:
+        check = {
+            "ok": True,
+            "channel": "main",
+            "update_available": False,
+            "current_version": manager.APP_VERSION,
+            "latest_commit": "b" * 40,
+            "latest_commit_short": "b" * 7,
         }
-        with mock.patch.object(manager, "fetch_api_text", return_value=json.dumps(release)):
+        with mock.patch.object(manager.lbupd, "check_main", return_value=check):
             result = manager.check_latest_release()
 
         self.assertFalse(result["update_available"])
         self.assertEqual(manager.APP_VERSION_LABEL, result["current_version_label"])
+        self.assertEqual(manager.UPDATE_COMMAND, result["update_command"])
 
-    def test_latest_release_check_reports_source_update_command(self) -> None:
-        release = {"tag_name": "v2.2.0", "draft": False, "prerelease": False}
+    def test_main_update_check_reports_source_update_command(self) -> None:
+        check = {"ok": True, "channel": "main", "update_available": True}
         with (
-            mock.patch.object(manager, "fetch_api_text", return_value=json.dumps(release)),
+            mock.patch.object(manager.lbupd, "check_main", return_value=check),
             mock.patch.object(manager, "DEPLOYMENT_MODE", "source"),
             mock.patch.object(manager, "DEPLOYMENT_MODE_LABEL", "Python 源码"),
             mock.patch.object(manager, "UPDATE_COMMAND", "ml update"),
@@ -1019,10 +1029,10 @@ class ManagerLogicTests(unittest.TestCase):
         self.assertEqual("source", result["deployment_mode"])
         self.assertEqual("ml update", result["update_command"])
 
-    def test_latest_release_check_reports_docker_update_command(self) -> None:
-        release = {"tag_name": "v2.2.0", "draft": False, "prerelease": False}
+    def test_main_update_check_reports_docker_update_command(self) -> None:
+        check = {"ok": True, "channel": "main", "update_available": True}
         with (
-            mock.patch.object(manager, "fetch_api_text", return_value=json.dumps(release)),
+            mock.patch.object(manager.lbupd, "check_main", return_value=check),
             mock.patch.object(manager, "DEPLOYMENT_MODE", "docker"),
             mock.patch.object(manager, "DEPLOYMENT_MODE_LABEL", "Docker 容器"),
             mock.patch.object(
@@ -1218,7 +1228,9 @@ class ManagerLogicTests(unittest.TestCase):
                 for i, (country, status, latency) in enumerate([
                     ("AU", "unavailable", 2), ("AU", "not_checked", 1), ("US", "available", 1),
                     ("JP", "available", 100), ("KR", "testing", 3), ("JP", "available", 5)])]
-        self.assertEqual(["5", "3", "2", "4", "1", "0"], [n["id"] for n in manager.sort_all_nodes(rows)])
+        with mock.patch.object(manager, "home_country", return_value="JP"):
+            self.assertEqual(["5", "3", "2", "4", "1", "0"],
+                             [n["id"] for n in manager.sort_all_nodes(rows)])
 
     def test_seed_and_fresh_feed_probe_same_candidate_only_once(self) -> None:
         rows = self.write_nodes(3)
@@ -1312,7 +1324,12 @@ class ManagerLogicTests(unittest.TestCase):
                 self.assertEqual(200, response.status)
                 self.assertIn("SameSite=Strict", response.getheader("Set-Cookie"))
                 self.assertEqual("DENY", response.getheader("X-Frame-Options"))
-                cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+                cookies = response.headers.get_all("Set-Cookie") or []
+                cookie = next(
+                    header.split(";", 1)[0]
+                    for header in cookies
+                    if header.startswith("session=") and not header.startswith("session=;")
+                )
                 response.read()
                 conn.request("POST", path, data, {"Origin": "http://127.0.0.1:8081", "Content-Type": "application/json"})
                 response = conn.getresponse()

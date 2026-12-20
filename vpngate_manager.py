@@ -944,6 +944,7 @@ def check_latest_release() -> dict[str, Any]:
     result["current_version_label"] = APP_VERSION_LABEL
     result["deployment_mode"] = DEPLOYMENT_MODE
     result["deployment_mode_label"] = DEPLOYMENT_MODE_LABEL
+    result["update_command"] = UPDATE_COMMAND
     return result
 
 def parse_vpngate_rows(text: str) -> list[dict[str, str]]:
@@ -4765,6 +4766,16 @@ INDEX_HTML = r"""<!doctype html>
   </div>
 </div>
 <script>
+function lbFetchWithTimeout(resource, options = {}, timeoutMs = 20000) {
+  if (typeof AbortController === "undefined") return fetch(resource, options);
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(resource, Object.assign({}, options, { signal: controller.signal }))
+    .then(
+      response => { window.clearTimeout(timeoutId); return response; },
+      error => { window.clearTimeout(timeoutId); throw error; }
+    );
+}
 // TAB 布局：把现有区块搬进 TAB 容器（ID 全保留，功能不动）
 (function(){
   const move=(el,panel)=>{if(el)document.getElementById(panel).appendChild(el);};
@@ -4808,7 +4819,7 @@ function lbSpeed(sp){if(!sp||sp.mbps==null)return "速度未测";
   const age=sp.age_hours!=null?` · ${sp.age_hours}h前`:"";
   return `${sp.mbps} Mbps <span class="lb-tier ${cls}">${sp.tier}${age}</span>`;}
 async function lbHeat(code,name){
-  const r=await fetch("api/laobing/heatmap?code="+encodeURIComponent(code||""));
+  const r=await lbFetchWithTimeout("api/laobing/heatmap?code="+encodeURIComponent(code||""));
   const d=await r.json();
   document.getElementById("lb_heat_title").innerHTML=lbFlag(code,true)+` ${name||code} 当地时段可用性（24h）`;
   const cells=d.cells.map(c=>{
@@ -4831,13 +4842,13 @@ function lbRenderBlacklist(){
   document.getElementById("lb_blacklist_chips").innerHTML=lbBlacklist.length?
     lbBlacklist.map(c=>`<span class="lb-chip">${lbFlag(c)}${c}<button type="button" title="移除" onclick="lbBlacklistRemove('${c}')">×</button></span>`).join("")
     :"<small>（空）</small>";}
-async function lbBlacklistSave(){await fetch("api/laobing/settings",{method:"POST",
+async function lbBlacklistSave(){await lbFetchWithTimeout("api/laobing/settings",{method:"POST",
   headers:{"Content-Type":"application/json"},
   body:JSON.stringify({country_blacklist:lbBlacklist})});lbLoad();}
 function lbBlacklistAdd(){const v=document.getElementById("lb_blacklist_add").value;
   if(v&&!lbBlacklist.includes(v)){lbBlacklist.push(v);lbBlacklistSave();}}
 function lbBlacklistRemove(c){lbBlacklist=lbBlacklist.filter(x=>x!==c);lbBlacklistSave();}
-async function lbManualDelete(id){await fetch("api/laobing/manual_node",{method:"POST",
+async function lbManualDelete(id){await lbFetchWithTimeout("api/laobing/manual_node",{method:"POST",
   headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"delete",id})});lbLoad();}
 function lbEsc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function lbAsnLine(e){const asn=String(e?.asn||'').trim(),org=String(e?.org||'').trim();
@@ -4873,7 +4884,7 @@ function lbToggleMask(kind){kind=kind||'exit';
   try{localStorage.setItem('lb_mask_'+kind+'_ip',lbMaskOn(kind)?'0':'1');}catch(e){} lbLoad();}
 let lbSubUrlCache='';
 async function lbLoad(poll){
-  const r = await fetch('api/laobing/status'); if(!r.ok) return;
+  const r = await lbFetchWithTimeout('api/laobing/status'); if(!r.ok) return;
   const d = await r.json();
   const warn = document.getElementById('lb_warn');
   if(d.fallback_warning){ warn.style.display='block'; warn.textContent='告警：当前出口不是住宅 IP，已按你的设置明示——家宽组不会静默回落，请检查节点或切换替补节点。'; } else warn.style.display='none';
@@ -4946,7 +4957,7 @@ async function lbLoad(poll){
   document.getElementById('lb_sub_url').value=subUrl;
   document.getElementById('lb_sub_clash_url').value=subUrl+'?format=clash';
   if(subUrl!==lbSubUrlCache){ lbSubUrlCache=subUrl;
-    const qr=await fetch('api/laobing/qr?text='+encodeURIComponent(subUrl));
+    const qr=await lbFetchWithTimeout('api/laobing/qr?text='+encodeURIComponent(subUrl));
     document.getElementById('lb_qr').innerHTML=await qr.text(); }
 }
 async function lbCopy(id,btn){
@@ -4960,22 +4971,22 @@ async function lbCopy(id,btn){
 }
 async function lbRotateSub(){
   if(!confirm('重置后旧订阅短链立即失效，客户端需换新链接。继续？')) return;
-  await fetch('api/laobing/sub_token',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+  await lbFetchWithTimeout('api/laobing/sub_token',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
   lbLoad();
 }
-async function lbToggle(k){ await fetch('api/laobing/toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proto:k})}); lbLoad(); }
+async function lbToggle(k){ await lbFetchWithTimeout('api/laobing/toggle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proto:k})}); lbLoad(); }
 async function lbSetPort(k,cur){
   const port=+document.getElementById('lb_port_'+k).value;
   if(port===cur){ alert('端口没变化（还是 '+cur+'），先把输入框改成新端口再点改端口'); return; }
   if(!confirm('把端口从 '+cur+' 改成 '+port+'？服务自动重启，客户端需更新订阅；新端口还需在云控制台安全列表放行对应协议（Hy2/TUIC 放行 UDP）。')) return;
-  const r=await fetch('api/laobing/port',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proto:k,port})});
+  const r=await lbFetchWithTimeout('api/laobing/port',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({proto:k,port})});
   const d=await r.json().catch(()=>({}));
   if(d.ok && d.port===port){ delete window.lbPortDirty[k];
     alert('端口已改成 '+port+'，服务重启中，客户端更新订阅后生效'); }
   else alert('改端口失败：'+(d.error||('服务端回读端口 '+(d.port??r.status))));
   lbLoad();
 }
-async function lbRegen(){ await fetch('api/laobing/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({regen_password:true})}); alert('已重新生成随机密码并同步到家宽出站'); lbLoad(); }
+async function lbRegen(){ await lbFetchWithTimeout('api/laobing/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({regen_password:true})}); alert('已重新生成随机密码并同步到家宽出站'); lbLoad(); }
 document.getElementById('lb_settings').addEventListener('submit', async e=>{
   e.preventDefault(); const f=e.target;
   const payload={proxy_port:+f.proxy_port.value, allowlist:f.allowlist.value,
@@ -4985,14 +4996,14 @@ document.getElementById('lb_settings').addEventListener('submit', async e=>{
     ip_type_pref:f.ip_type_pref.value, mode:f.mode.value,
     residential_fallback_warn:f.residential_fallback_warn.checked,
     preferred_region:f.preferred_region.value, country_blacklist:lbBlacklist};
-  const r=await fetch('api/laobing/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const r=await lbFetchWithTimeout('api/laobing/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   alert(r.ok?'代理设置已保存':'保存失败'); lbLoad();
 });
 document.getElementById('lb_manual').addEventListener('submit', async e=>{
   e.preventDefault(); const f=e.target;
   const payload={action:'add',proto:f.proto.value,host:f.host.value,
     port:+f.port.value,country_code:f.country_code.value,remark:f.remark.value};
-  const r=await fetch('api/laobing/manual_node',{method:'POST',
+  const r=await lbFetchWithTimeout('api/laobing/manual_node',{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
   const d=await r.json().catch(()=>({}));
   alert(r.ok?'已添加，进入检测池':('添加失败：'+(d.error||r.status)));
