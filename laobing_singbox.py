@@ -16,7 +16,7 @@ PROTOCOLS = [
     # key, 显示名, 默认出口, 默认端口
     ("vless", "VLESS Reality", "home", 21001),
     ("vmess", "VMess WS", "home", 21002),
-    ("hy2", "Hysteria2", "direct", 21003),
+    ("hy2", "Hysteria2", "direct", 443),
     ("tuic", "TUIC5", "home", 21004),
     ("anytls", "AnyTLS", "home", 21005),
     # SOCKS5 入站保留生成（手动可用），但不进订阅链接/短链/Clash

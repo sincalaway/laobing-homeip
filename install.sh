@@ -342,7 +342,7 @@ fi
 
 # ---------- 8. 防火墙：只开需要的端口，绝不 flush ----------
 PORTS_TCP="80 $PANEL_PORT 21001 21002 21005 21006"  # 80=ACME证书验证/续期
-PORTS_UDP="21003 21004"
+PORTS_UDP="443 21004"
 if [ "$DRY_RUN" = "1" ]; then
   say "(dry-run) 将放行 TCP $PORTS_TCP / UDP $PORTS_UDP（不 flush 现有规则）"
 elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
