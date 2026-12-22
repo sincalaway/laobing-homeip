@@ -6913,6 +6913,30 @@ def reserve_login_attempt(address: str) -> bool:
         return True
 
 
+# App 出口节点接口（订阅令牌鉴权）：限速与最近一次切换结果
+_app_api_hits: dict[str, deque] = {}
+_app_switch_state: dict[str, Any] = {"status": "idle", "node_id": "",
+                                     "error": "", "ts": 0}
+
+
+def _app_api_allowed(address: str, kind: str) -> bool:
+    limit, window = (6, 60) if kind == "switch" else (60, 60)
+    now = time.monotonic()
+    key = f"{kind}:{address}"
+    with lock:
+        hits = _app_api_hits.setdefault(key, deque())
+        while hits and now - hits[0] >= window:
+            hits.popleft()
+        if len(hits) >= limit:
+            return False
+        hits.append(now)
+        if len(_app_api_hits) > 2048:  # 防膨胀：清过期键
+            for k in list(_app_api_hits):
+                if not _app_api_hits[k] or now - _app_api_hits[k][-1] >= window:
+                    del _app_api_hits[k]
+        return True
+
+
 class Handler(BaseHTTPRequestHandler):
     # 必须显式 HTTP/1.1：默认 HTTP/1.0 响应行 + 客户端 HTTP/1.1 keep-alive
     # 时，若响应无 Content-Length，客户端会一直等连接关闭而挂起。
@@ -7101,7 +7125,106 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("请求 JSON 必须是对象")
         return data
 
+    def _app_api_token_ok(self, token: str) -> bool:
+        s = lb.load_settings(DATA_DIR)
+        return secrets.compare_digest(
+            token, str(s.get("subscription_token") or ""))
+
+    def _handle_app_exit_nodes(self, token: str) -> None:
+        # App 出口节点查询：订阅令牌即凭据（与 /s/ 短链同级），
+        # 不走面板 secret_path/登录；限速防刷。
+        if not self._app_api_token_ok(token):
+            self.send_json({"ok": False, "error": "not found"},
+                           HTTPStatus.NOT_FOUND)
+            return
+        if not _app_api_allowed(self.client_address[0], "query"):
+            self.send_json({"ok": False, "error": "请求太频繁，稍后再试"},
+                           HTTPStatus.TOO_MANY_REQUESTS)
+            return
+        payload = lb.app_exit_payload(DATA_DIR, read_nodes(), get_state())
+        payload["switch"] = dict(_app_switch_state)
+        self.send_json(payload)
+
+    def _handle_app_switch(self, token: str) -> None:
+        # App 切换出口节点：{node_id} 点节点切，或 {country:"JP"} 按国家换。
+        # 异步执行（connect_node 含预检可达数十秒），App 轮询 exit-nodes
+        # 的 switch 状态与 current 确认；失败自动恢复原首发。
+        if not self._app_api_token_ok(token):
+            self.send_json({"ok": False, "error": "not found"},
+                           HTTPStatus.NOT_FOUND)
+            return
+        if not _app_api_allowed(self.client_address[0], "switch"):
+            self.send_json({"ok": False, "error": "切换太频繁，稍后再试"},
+                           HTTPStatus.TOO_MANY_REQUESTS)
+            return
+        try:
+            payload = self.read_json_body()
+        except Exception as exc:
+            self.send_json({"ok": False, "error": str(exc)},
+                           HTTPStatus.BAD_REQUEST)
+            return
+        nodes, state = read_nodes(), get_state()
+        node_id = str(payload.get("node_id") or "").strip()
+        country = str(payload.get("country") or "").strip().upper()
+        if country and not node_id:
+            s = lb.load_settings(DATA_DIR)
+            picked = lb.pick_country_node(
+                nodes, state, country,
+                s["proxy"].get("country_blacklist", []))
+            if not picked:
+                self.send_json({"ok": False,
+                                "error": f"{country} 暂无可用家宽节点"},
+                               HTTPStatus.CONFLICT)
+                return
+            node_id = str(picked.get("id") or "")
+        target = next((n for n in nodes if n.get("id") == node_id), None)
+        if not target or target.get("probe_status") != "available":
+            self.send_json({"ok": False,
+                            "error": "该节点还没有通过检测，请选择已可用的节点"},
+                           HTTPStatus.CONFLICT)
+            return
+        if _app_switch_state.get("status") == "switching":
+            self.send_json({"ok": False, "error": "正在切换中，稍后再试"},
+                           HTTPStatus.CONFLICT)
+            return
+        previous_node_id = (active_openvpn_node_id
+                            if active_openvpn_running() else "")
+        _app_switch_state.update(status="switching", node_id=node_id,
+                                 error="", ts=int(time.time()))
+        log_to_json("INFO", "App",
+                    f"App 请求切换出口节点: {node_id} "
+                    f"({target.get('country', '')} {target.get('ip', '')})"
+                    f"{' 按国家 ' + country if country else ''}")
+
+        def run_switch() -> None:
+            try:
+                connect_node(node_id)
+                _app_switch_state.update(status="done", error="",
+                                         ts=int(time.time()))
+                log_to_json("INFO", "App", f"App 切换出口节点成功: {node_id}")
+            except Exception as exc:
+                _app_switch_state.update(status="failed", error=str(exc),
+                                         ts=int(time.time()))
+                log_to_json("WARNING", "App",
+                            f"App 切换出口节点失败: {node_id} {exc}")
+                if previous_node_id and previous_node_id != node_id:
+                    recover_after_manual_connect_failure(previous_node_id)
+
+        threading.Thread(target=run_switch, daemon=True).start()
+        self.send_json({"ok": True, "switching": True, "node_id": node_id,
+                        "country": target.get("country", ""),
+                        "country_code": str(
+                            target.get("country_short") or "").upper(),
+                        "ip": target.get("ip", "")},
+                       HTTPStatus.ACCEPTED)
+
     def do_GET(self) -> None:
+        # App 出口节点查询 /app/<token>/exit-nodes（订阅令牌鉴权）
+        _m = re.fullmatch(r"/app/([A-Za-z0-9_-]{16,64})/exit-nodes/?",
+                          urllib.parse.urlsplit(self.path).path)
+        if _m:
+            self._handle_app_exit_nodes(_m.group(1))
+            return
         # 订阅短链 /s/<token>：token 即凭据，不走面板 secret_path/登录，
         # 供客户端直接拉订阅；面板里可重置，旧链立即失效。
         parsed = urllib.parse.urlsplit(self.path)
@@ -7393,6 +7516,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if lengths and int(lengths[0]) and self.headers.get_content_type() != "application/json":
             self.send_json({"error": "请求体需要 application/json"}, HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+            return
+        # App 切换出口节点 /app/<token>/switch（订阅令牌鉴权，不走面板路径）
+        _m = re.fullmatch(r"/app/([A-Za-z0-9_-]{16,64})/switch/?",
+                          urllib.parse.urlsplit(self.path).path)
+        if _m:
+            self._handle_app_switch(_m.group(1))
             return
         effective_path = self.validate_path()
         if effective_path == "": return

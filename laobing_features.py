@@ -1212,6 +1212,91 @@ def status_payload(data_dir: Path, nodes, state):
     }
 
 
+def _app_node_brief(n, active_id=""):
+    p = purity(n)
+    return {"id": n.get("id", ""),
+            "country": n.get("country") or n.get("country_long") or "",
+            "country_code": str(n.get("country_short") or "").upper(),
+            "ip": n.get("ip") or n.get("remote_host") or "",
+            "isp": n.get("isp", ""), "ip_type": n.get("ip_type", ""),
+            "latency_ms": n.get("latency_ms") or n.get("ping_ms"),
+            "probe_status": n.get("probe_status", ""),
+            "active": bool(active_id and n.get("id") == active_id),
+            "purity": {"score": p["score"], "level": p["level"]},
+            "speed": speed_tier(n)}
+
+
+def app_exit_payload(data_dir: Path, nodes, state):
+    """App 出口节点区数据：当前首发 + 按国家分组 + 可切换节点。
+
+    只列 probe_status=available 的节点（connect_node 同口径，列出来
+    就必须能切）；每国最优必入列，其余按阵容评分补满 80 台。"""
+    s = load_settings(data_dir)
+    blacklist = {str(c).upper()
+                 for c in s["proxy"].get("country_blacklist", [])}
+    preferred = s["proxy"].get("preferred_region", "")
+    active_id = state.get("active_openvpn_node_id") or ""
+    active = next((n for n in nodes if n.get("id") == active_id), None)
+    avail = [n for n in nodes if n.get("probe_status") == "available"
+             and str(n.get("country_short") or "").upper() not in blacklist]
+    ranked = sorted(avail, key=lambda n: _node_score(
+        n, str((active or {}).get("country_short") or "").upper(),
+        (active or {}).get("isp") or "", preferred), reverse=True)
+    countries = {}
+    for n in nodes:
+        code = str(n.get("country_short") or "").upper()
+        if not re.fullmatch(r"[A-Z]{2}", code) or code in blacklist:
+            continue
+        e = countries.setdefault(code, {"code": code,
+                                        "name": n.get("country") or code,
+                                        "total": 0, "available": 0})
+        e["total"] += 1
+        if n.get("probe_status") == "available":
+            e["available"] += 1
+    picked, seen_country = [], set()
+    for n in ranked:  # 每国最优先入列，App 按国家一键换才有落点
+        code = str(n.get("country_short") or "").upper()
+        if code not in seen_country:
+            seen_country.add(code)
+            picked.append(n)
+    for n in ranked:
+        if len(picked) >= 80:
+            break
+        if n not in picked:
+            picked.append(n)
+    proxy_ip = str(state.get("proxy_ip") or "").strip()
+    current = _app_node_brief(active, active_id) if active else None
+    if current is not None:
+        current["exit_ip"] = proxy_ip if proxy_ip != "-" else current["ip"]
+        current["exit_verified"] = bool(state.get("proxy_ok") and proxy_ip
+                                        and proxy_ip != "-")
+    return {"ok": True, "current": current,
+            "preferred_region": preferred,
+            "countries": sorted(
+                (c for c in countries.values() if c["available"]),
+                key=lambda x: -x["available"]),
+            "nodes": [_app_node_brief(n, active_id) for n in picked]}
+
+
+def pick_country_node(nodes, state, country_code, blacklist=()):
+    """按国家一键换：该国可用节点里评分最高者，避开当前首发。"""
+    code = str(country_code or "").strip().upper()
+    if not re.fullmatch(r"[A-Z]{2}", code):
+        return None
+    if code in {str(c).upper() for c in blacklist}:
+        return None
+    active_id = state.get("active_openvpn_node_id") or ""
+    cands = [n for n in nodes if n.get("probe_status") == "available"
+             and str(n.get("country_short") or "").upper() == code]
+    if not cands:
+        return None
+    cands.sort(key=lambda n: _node_score(n, code, "", code), reverse=True)
+    for n in cands:
+        if n.get("id") != active_id:
+            return n
+    return cands[0]
+
+
 def rotate_subscription_token(data_dir: Path):
     """重置订阅短链 token，旧链接立即失效。"""
     s = load_settings(data_dir)
