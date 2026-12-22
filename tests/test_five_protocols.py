@@ -17,5 +17,20 @@ class FiveProtocolTests(unittest.TestCase):
         home = [o for o in cfg["outbounds"] if o["tag"]=="home"][0]
         self.assertEqual((home["server"], home["server_port"]), ("127.0.0.1", 8500))
 
+    def test_hy2_brutal_bandwidth_both_ends(self):
+        # Brutal 须服务端入站与客户端链接同时声明带宽，缺一端回落 BBR
+        s = sg.default_settings("203.0.113.10")
+        cfg = sg.build_config(s)
+        hy2 = [i for i in cfg["inbounds"] if i["type"] == "hysteria2"][0]
+        # 入站方向以服务器为准：up=服务器发送=客户端下载
+        self.assertEqual(hy2["up_mbps"], sg.HY2_DOWN_MBPS)
+        self.assertEqual(hy2["down_mbps"], sg.HY2_UP_MBPS)
+        link = sg.share_links(s)["hy2"]
+        self.assertIn(f"upmbps={sg.HY2_UP_MBPS}", link)
+        self.assertIn(f"downmbps={sg.HY2_DOWN_MBPS}", link)
+        clash = sg.clash_yaml(s)
+        self.assertIn(f'up: "{sg.HY2_UP_MBPS} Mbps"', clash)
+        self.assertIn(f'down: "{sg.HY2_DOWN_MBPS} Mbps"', clash)
+
 if __name__ == "__main__":
     unittest.main()

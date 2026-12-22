@@ -23,6 +23,12 @@ PROTOCOLS = [
     ("socks", "SOCKS5", "home", 21006),
 ]
 EXIT_LABEL = {"direct": "直连极速", "home": "家宽"}
+# Hysteria2 Brutal 带宽声明（Mbps）：服务端入站与订阅链接必须同时带，
+# 缺一端就回落 BBR、跑不出 Brutal 的抗丢包吞吐（2026-12-22 美国机实测：
+# 两端都没带时 Hy2 只有约 13 MB/s）。数值是声明上限而非限速，
+# 客户端实际带宽更低时可在客户端节点里改小，避免 Brutal 过冲丢包。
+HY2_UP_MBPS = 100
+HY2_DOWN_MBPS = 500
 
 
 def _x25519_keypair():
@@ -116,6 +122,7 @@ def build_config(s, listen="0.0.0.0"):
         inbounds.append({
             "type": "hysteria2", "tag": "in-hy2", "listen": listen,
             "listen_port": s["ports"]["hy2"],
+            "up_mbps": HY2_DOWN_MBPS, "down_mbps": HY2_UP_MBPS,
             "users": [{"password": s["password"]}], "tls": dict(tls),
         })
     if s["enabled"]["tuic"]:
@@ -206,7 +213,8 @@ def share_links(s):
         else:
             q = f"sni={tls_sni}" + ("&insecure=1" if tls_insecure else "")
         links["hy2"] = (f"hysteria2://{pw}@{tls_host}:{s['ports']['hy2']}"
-                        f"?{q}#{node_name('hy2', s)}")
+                        f"?{q}&upmbps={HY2_UP_MBPS}&downmbps={HY2_DOWN_MBPS}"
+                        f"#{node_name('hy2', s)}")
     if s["enabled"]["tuic"]:
         q = ("congestion_control=bbr&udp_relay_mode=native"
              f"&alpn=h3&sni={tls_sni}"
@@ -255,7 +263,9 @@ def clash_yaml(s):
     if s["enabled"]["hy2"]:
         lines += [f"  - name: {node_name('hy2', s)}", "    type: hysteria2",
                   f"    server: {tls_host}", f"    port: {s['ports']['hy2']}",
-                  f"    password: {pw}", f"    sni: {tls_sni}"]
+                  f"    password: {pw}", f"    sni: {tls_sni}",
+                  f"    up: \"{HY2_UP_MBPS} Mbps\"",
+                  f"    down: \"{HY2_DOWN_MBPS} Mbps\""]
         if tls_insecure and s.get("tls_pin_sha256"):
             lines.append(f"    fingerprint: {s['tls_pin_sha256']}")
         elif tls_insecure:
